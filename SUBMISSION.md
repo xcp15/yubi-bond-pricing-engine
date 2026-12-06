@@ -1,30 +1,70 @@
 # Problem 1 — High-Precision Bond Pricing Engine
 
-**Candidate Name:** [jeevesh]
-**Institution & Roll Identifier:** [vellore institute of technology-AP | 23bcb7095]  
-**GitHub Repository Link:** https://github.com/xcp15/yubi-bond-pricing-engine  
-**Target Commit Hash:** [SHA]
+**Candidate Name:** Jeevesh Sure  
+**Institution & Roll Identifier:** Vellore Institute of Technology – AP | 23BCB7095  
+**GitHub Repository:** https://github.com/xcp15/yubi-bond-pricing-engine  
+**Target Commit Hash:** SHA
 
 ## 1. Problem Definition
-Build a deterministic engine to value fixed-rate bonds from contractual cash flows, market yield and settlement date while making date conventions and calculation assumptions explicit.
+
+Develop a deterministic bond pricing engine that values fixed-rate bonds using contractual terms, settlement dates and market yields. The system makes its supported date conventions and pricing assumptions explicit.
 
 ## 2. Solution Approach and Use Case
-The user supplies bond terms and a settlement date/yield. The engine validates terms, creates coupon dates and cash flows, discounts remaining payments, calculates accrued interest and reports clean/dirty price. A bisection solver recovers yield from an observed dirty price. A separate helper estimates point price elasticity from two observed price/quantity pairs.
+
+The engine accepts normalized bond terms and market inputs, validates them, generates coupon cash flows, discounts remaining payments and calculates clean price, dirty price and accrued interest. It recovers yield-to-maturity from an observed dirty price using bisection. It also calculates duration, convexity and optional two-point price-demand elasticity from supplied observations.
+
+A command-line interface supports both a demonstration bond and batch processing of normalized CSV input.
 
 ## 3. User Interface
-A command-line demo (`bond_pricer --demo`) prints the sample bond's cash-flow schedule, prices and risk measures.
 
-## 4. System Architecture and Technical Approach
-The C++20 library separates bond validation, day-count calculations, schedule generation, pricing and analytics. `std::chrono` represents calendar dates. Pricing discounts each remaining cash flow using nominal annual yield compounded at coupon frequency. YTM uses bounded bisection, avoiding derivative instability. The initial implementation supports fixed-rate bullet bonds and ACT/ACT ISDA, ACT/360, ACT/365 and simplified 30/360 US conventions.
+The application provides two modes:
+
+- `bond_pricer --demo`: runs a built-in illustrative bond valuation.
+- `bond_pricer --input <file.csv>`: processes multiple normalized bond records and reports pricing and risk metrics.
+
+The project also provides a Windows PowerShell build script and a Docker-based Linux execution path.
+
+## 4. Architecture and Mathematical Approach
+
+The C++20 implementation separates bond validation, day-count calculations, schedule generation, pricing and analytics. Calendar dates use `std::chrono`.
+
+Cash flows are discounted using nominal annual yield compounded at coupon frequency. Accrued interest is calculated using the selected day-count convention. YTM is solved through bounded bisection rather than a derivative-based solver. Risk analytics report Macaulay duration, modified duration and convexity.
+
+Supported day-count conventions are ACT/ACT ISDA, ACT/360, ACT/365 and simplified 30/360 US.
 
 ## 5. Invariants, Concurrency and Edge Conditions
-Tests verify positive price, price/yield inverse direction, clean price plus accrued interest equals dirty price, YTM round-trip, positive duration/convexity and demand elasticity sign. Invalid bond terms, dates, non-positive observed prices and invalid yield bases are rejected. This initial version is single-threaded; parallel batch pricing is future work, not claimed as implemented.
 
-## 6. Empirical Benchmarks and Performance Metrics
-[Run and record measured test/build timings and throughput on the submission machine. Do not insert unmeasured claims.] The included tests are correctness smoke tests, not an independent market-convention certification.
+Automated tests cover schedule generation, end-of-month dates, leap years, positive pricing, clean-price/dirty-price reconciliation, price-yield direction, YTM round-trip, accrued interest, duration, convexity, day-count calculations and elasticity behavior.
 
-## 7. Trade-Off Analysis and Scalability Limits
-The prototype prioritizes transparent calculations and a dependency-light build over broad instrument coverage. The main limits are single-threaded execution, per-bond schedule generation and the absence of holiday calendars, irregular coupon stubs, floating-rate instruments, amortization and curve bootstrapping. At 10x scale, profile first, reuse immutable schedules where safe, add a bounded worker pool and benchmark deterministic equivalence against the serial implementation.
+Invalid bond terms, dates and pricing inputs are rejected. The implementation is single-threaded; parallel batch processing is not claimed.
+
+## 6. Empirical Benchmarks and Verification
+
+Verification performed:
+
+- Windows/MSVC build completed successfully.
+- Windows CTest suite passed; latest reported total test time was 0.13 seconds.
+- PowerShell build script completed successfully, including tests and demo execution.
+- Docker Linux build completed successfully using GCC 14.
+- Docker demo executed successfully.
+- Docker CSV test processed 3 sample bonds with 0 failed rows.
+
+The 0.13-second figure is the observed test-suite runtime, not pricing throughput. No independent high-volume throughput benchmark or market-convention certification is claimed. Results depend on the execution environment and sample inputs.
+
+## 7. Trade-Offs and Scalability Limits
+
+The implementation prioritizes transparent calculations, deterministic behavior and a dependency-light C++20 design. It currently supports regular fixed-rate bullet bonds only. Holiday calendars, business-day adjustments, irregular coupon stubs, floating-rate instruments, amortization, callable features and yield-curve bootstrapping are outside scope.
+
+The CSV reader supports normalized, unquoted comma-separated fields in a fixed column order. It is not a general-purpose CSV parser and does not directly ingest raw exchange files.
+
+At 10x workload, the next steps would be profiling, immutable schedule reuse where safe, a bounded worker pool and serial-versus-parallel numerical equivalence tests.
 
 ## 8. AI Assistance Audit Log
-AI assistance was used for scaffolding and code review. All generated code was reviewed and locally built/tested before submission. Record a concrete AI-generated defect only if one was observed during your own verification: [Describe the flawed suggestion, the failing test or diagnosis, and the fix. If none was observed, state that transparently rather than inventing an incident.]
+
+AI assistance was used for implementation scaffolding, code review and debugging. Verification exposed issues that were corrected:
+
+- A missing `<cmath>` include caused GCC compilation to fail on `std::isfinite`; the required header was added.
+- The initial Docker runtime image had an older `libstdc++` than the GCC 14 build environment. The runtime stage was changed to use the matching GCC 14 environment.
+- The initial CSV parser mishandled Windows CRLF line endings in the final field. Trimming surrounding whitespace fixed the issue.
+
+These fixes were verified through subsequent local builds, tests and Docker execution.
