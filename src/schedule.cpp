@@ -2,7 +2,7 @@
 #include "bond_engine/schedule.hpp"
 
 #include <algorithm>
-#include <stdexcept>
+#include <chrono>
 #include <vector>
 
 namespace bond_engine {
@@ -13,44 +13,76 @@ std::vector<Date> coupon_dates(const Bond& bond) {
     const int months_per_period =
         12 / bond.payments_per_year;
 
-    std::vector<Date> reversed_dates;
-
-    auto current =
-        std::chrono::sys_days{bond.maturity_date};
-
-    const auto issue =
+    const auto issue_date =
         std::chrono::sys_days{bond.issue_date};
 
-    const auto maturity =
-        std::chrono::sys_days{bond.maturity_date};
+    const auto maturity_year_month =
+        bond.maturity_date.year() / bond.maturity_date.month();
 
-    while (current > issue) {
-        const auto current_date =
-            std::chrono::year_month_day{current};
+    const unsigned maturity_day =
+        static_cast<unsigned>(bond.maturity_date.day());
 
-        reversed_dates.push_back(current_date);
+    // Check whether maturity falls on the last calendar day
+    // of its month.
+    const auto maturity_month_end =
+        std::chrono::year_month_day{
+            maturity_year_month / std::chrono::last
+        };
 
-        const auto previous_month =
-            current_date.year() / current_date.month() -
-            std::chrono::months{months_per_period};
+    const bool end_of_month =
+        maturity_day ==
+        static_cast<unsigned>(maturity_month_end.day());
 
-        auto candidate =
-            std::chrono::year_month_day{
-                previous_month / current_date.day()
+    std::vector<Date> reversed_dates;
+
+    int period_index = 0;
+
+    while (true) {
+        // Calculate each coupon date relative to maturity.
+        // This prevents month-end drift.
+        const auto months_back =
+            std::chrono::months{
+                period_index * months_per_period
             };
 
-        // If the day does not exist in the target month,
-        // use that month's final calendar day.
-        if (!candidate.ok()) {
-            candidate =
-                std::chrono::year_month_day{
-                    previous_month / std::chrono::last
+        const auto target_month =
+            maturity_year_month - months_back;
+
+        Date candidate;
+
+        if (end_of_month) {
+            // Preserve month-end dates throughout the schedule.
+            candidate = std::chrono::year_month_day{
+                target_month / std::chrono::last
+            };
+        } else {
+            // Preserve the maturity day where possible.
+            candidate = target_month / std::chrono::day{
+                maturity_day
+            };
+
+            // Clamp invalid dates to the end of the month.
+            if (!candidate.ok()) {
+                candidate = std::chrono::year_month_day{
+                    target_month / std::chrono::last
                 };
+            }
         }
 
-        current = std::chrono::sys_days{candidate};
+        const auto candidate_date =
+            std::chrono::sys_days{candidate};
+
+        // Do not include the issue date or earlier dates.
+        if (candidate_date <= issue_date) {
+            break;
+        }
+
+        reversed_dates.push_back(candidate);
+
+        ++period_index;
     }
 
+    // Convert maturity-to-issue order into chronological order.
     std::reverse(
         reversed_dates.begin(),
         reversed_dates.end()
@@ -58,6 +90,7 @@ std::vector<Date> coupon_dates(const Bond& bond) {
 
     return reversed_dates;
 }
+
 
 std::vector<CashFlow> generate_cashflows(const Bond& bond) {
     const auto dates = coupon_dates(bond);

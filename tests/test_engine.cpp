@@ -5,10 +5,12 @@
 #include "bond_engine/pricing.hpp"
 #include "bond_engine/schedule.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <iostream>
 #include <stdexcept>
 #include <string>
+#include <vector>
 
 using namespace bond_engine;
 
@@ -33,19 +35,50 @@ void check_throws(Function function, const std::string& message) {
     check(threw, message);
 }
 
+bool is_month_end(Date date) {
+    const auto year_month = date.year() / date.month();
+
+    const auto last_day =
+        std::chrono::year_month_day{
+            year_month / std::chrono::last
+        };
+
+    return date.day() == last_day.day();
+}
+
+bool contains_date(
+    const std::vector<Date>& dates,
+    Date expected
+) {
+    return std::find(
+        dates.begin(),
+        dates.end(),
+        expected
+    ) != dates.end();
+}
+
+
+// --------------------------------------------------
+// 1. Standard cash-flow schedule
+// --------------------------------------------------
+
 void test_cashflow_schedule() {
     Bond bond;
 
     const auto flows = generate_cashflows(bond);
 
-    check(flows.size() == 10,
-          "Semiannual schedule should contain 10 cash flows");
+    check(
+        flows.size() == 10,
+        "Semiannual schedule should contain 10 cash flows"
+    );
 
     int principal_count = 0;
 
     for (std::size_t i = 0; i < flows.size(); ++i) {
-        check(flows[i].amount > 0.0,
-              "Cash flow amount must be positive");
+        check(
+            flows[i].amount > 0.0,
+            "Cash flow amount must be positive"
+        );
 
         if (i > 0) {
             check(
@@ -65,19 +98,181 @@ void test_cashflow_schedule() {
         }
     }
 
-    check(principal_count == 1,
-          "Principal must be repaid exactly once");
+    check(
+        principal_count == 1,
+        "Principal must be repaid exactly once"
+    );
 
     check(
         std::abs(
             flows.back().amount -
-            (bond.face_value +
-             bond.face_value * bond.coupon_rate /
-             bond.payments_per_year)
+            (
+                bond.face_value +
+                bond.face_value * bond.coupon_rate /
+                bond.payments_per_year
+            )
         ) < 1e-9,
         "Final cash flow must include coupon and principal"
     );
 }
+
+
+// --------------------------------------------------
+// 2. End-of-month schedule
+// --------------------------------------------------
+
+void test_end_of_month_schedule() {
+    Bond bond;
+
+    bond.issue_date = parse_date("2024-01-01");
+    bond.maturity_date = parse_date("2029-08-31");
+    bond.payments_per_year = 2;
+
+    const auto dates = coupon_dates(bond);
+
+    check(
+        dates.size() == 12,
+        "August 31 maturity should generate 12 coupon dates"
+    );
+
+    check(
+        dates.front() == parse_date("2024-02-29"),
+        "First coupon date should be February 29, 2024"
+    );
+
+    check(
+        dates.back() == parse_date("2029-08-31"),
+        "Final coupon date must equal maturity"
+    );
+
+    check(
+        contains_date(dates, parse_date("2025-02-28")),
+        "EOM schedule should contain February 28, 2025"
+    );
+
+    check(
+        contains_date(dates, parse_date("2025-08-31")),
+        "EOM schedule should restore August 31"
+    );
+
+    check(
+        contains_date(dates, parse_date("2028-02-29")),
+        "EOM schedule should preserve February 29 in leap years"
+    );
+
+    for (std::size_t i = 0; i < dates.size(); ++i) {
+        check(
+            is_month_end(dates[i]),
+            "Every EOM coupon date must be month-end"
+        );
+
+        if (i > 0) {
+            check(
+                std::chrono::sys_days{dates[i]} >
+                std::chrono::sys_days{dates[i - 1]},
+                "EOM coupon dates must be strictly increasing"
+            );
+        }
+    }
+}
+
+
+// --------------------------------------------------
+// 3. Leap-year maturity schedule
+// --------------------------------------------------
+
+void test_leap_year_schedule() {
+    Bond bond;
+
+    bond.issue_date = parse_date("2023-01-01");
+    bond.maturity_date = parse_date("2028-02-29");
+    bond.payments_per_year = 2;
+
+    const auto dates = coupon_dates(bond);
+
+    check(
+        !dates.empty(),
+        "Leap-year schedule must not be empty"
+    );
+
+    check(
+        dates.back() == parse_date("2028-02-29"),
+        "Leap-year maturity date must be preserved"
+    );
+
+    check(
+        contains_date(dates, parse_date("2024-02-29")),
+        "Schedule must include February 29, 2024"
+    );
+
+    check(
+        contains_date(dates, parse_date("2028-02-29")),
+        "Schedule must include February 29, 2028"
+    );
+
+    for (std::size_t i = 0; i < dates.size(); ++i) {
+        check(
+            is_month_end(dates[i]),
+            "Leap-year EOM schedule must preserve month-end dates"
+        );
+
+        if (i > 0) {
+            check(
+                std::chrono::sys_days{dates[i]} >
+                std::chrono::sys_days{dates[i - 1]},
+                "Leap-year coupon dates must be strictly increasing"
+            );
+        }
+    }
+}
+
+
+// --------------------------------------------------
+// 4. Non-EOM maturity schedule
+// --------------------------------------------------
+
+void test_non_end_of_month_schedule() {
+    Bond bond;
+
+    bond.issue_date = parse_date("2024-01-01");
+    bond.maturity_date = parse_date("2029-08-30");
+    bond.payments_per_year = 2;
+
+    const auto dates = coupon_dates(bond);
+
+    check(
+        !dates.empty(),
+        "Non-EOM schedule must not be empty"
+    );
+
+    check(
+        dates.back() == parse_date("2029-08-30"),
+        "Non-EOM maturity date must be preserved"
+    );
+
+    check(
+        contains_date(dates, parse_date("2025-08-30")),
+        "Schedule must restore August 30 after February clamping"
+    );
+
+    check(
+        !contains_date(dates, parse_date("2025-08-31")),
+        "Non-EOM schedule must not shift to August 31"
+    );
+
+    for (std::size_t i = 1; i < dates.size(); ++i) {
+        check(
+            std::chrono::sys_days{dates[i]} >
+            std::chrono::sys_days{dates[i - 1]},
+            "Non-EOM coupon dates must be strictly increasing"
+        );
+    }
+}
+
+
+// --------------------------------------------------
+// 5. Bond pricing
+// --------------------------------------------------
 
 void test_bond_pricing() {
     Bond bond;
@@ -87,11 +282,15 @@ void test_bond_pricing() {
     const auto price_7 = price_bond(bond, settlement, 0.07);
     const auto price_8 = price_bond(bond, settlement, 0.08);
 
-    check(price_7.dirty_price > 0.0,
-          "Dirty price must be positive");
+    check(
+        price_7.dirty_price > 0.0,
+        "Dirty price must be positive"
+    );
 
-    check(price_7.clean_price > 0.0,
-          "Clean price must be positive");
+    check(
+        price_7.clean_price > 0.0,
+        "Clean price must be positive"
+    );
 
     check(
         std::abs(
@@ -120,6 +319,11 @@ void test_bond_pricing() {
     );
 }
 
+
+// --------------------------------------------------
+// 6. Accrued interest
+// --------------------------------------------------
+
 void test_accrued_interest() {
     Bond bond;
 
@@ -141,6 +345,11 @@ void test_accrued_interest() {
         "Clean and dirty price relationship must hold"
     );
 }
+
+
+// --------------------------------------------------
+// 7. Risk metrics
+// --------------------------------------------------
 
 void test_risk_metrics() {
     Bond bond;
@@ -166,14 +375,20 @@ void test_risk_metrics() {
         bond, settlement, yield
     );
 
-    check(risk.macaulay_duration > 0.0,
-          "Macaulay duration must be positive");
+    check(
+        risk.macaulay_duration > 0.0,
+        "Macaulay duration must be positive"
+    );
 
-    check(risk.modified_duration > 0.0,
-          "Modified duration must be positive");
+    check(
+        risk.modified_duration > 0.0,
+        "Modified duration must be positive"
+    );
 
-    check(risk.convexity > 0.0,
-          "Convexity must be positive");
+    check(
+        risk.convexity > 0.0,
+        "Convexity must be positive"
+    );
 
     const double numerical_duration =
         -(price_up - price_down) /
@@ -197,6 +412,11 @@ void test_risk_metrics() {
         "Convexity must agree with numerical repricing"
     );
 }
+
+
+// --------------------------------------------------
+// 8. Day-count conventions
+// --------------------------------------------------
 
 void test_day_count() {
     const Date start = parse_date("2025-01-01");
@@ -224,6 +444,11 @@ void test_day_count() {
     );
 }
 
+
+// --------------------------------------------------
+// 9. Demand price elasticity
+// --------------------------------------------------
+
 void test_elasticity() {
     const double elasticity = demand_price_elasticity(
         100.0, 50.0,
@@ -237,11 +462,19 @@ void test_elasticity() {
 
     check_throws(
         [] {
-            demand_price_elasticity(100.0, 50.0, 100.0, 45.0);
+            demand_price_elasticity(
+                100.0, 50.0,
+                100.0, 45.0
+            );
         },
         "Elasticity must reject identical prices"
     );
 }
+
+
+// --------------------------------------------------
+// 10. Invalid inputs
+// --------------------------------------------------
 
 void test_invalid_inputs() {
     Bond bond;
@@ -288,9 +521,19 @@ void test_invalid_inputs() {
 
 } // namespace
 
+
+// --------------------------------------------------
+// Test runner
+// --------------------------------------------------
+
 int main() {
     try {
         test_cashflow_schedule();
+
+        test_end_of_month_schedule();
+        test_leap_year_schedule();
+        test_non_end_of_month_schedule();
+
         test_bond_pricing();
         test_accrued_interest();
         test_risk_metrics();
