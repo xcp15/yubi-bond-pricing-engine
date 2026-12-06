@@ -1,8 +1,8 @@
 # Problem 1 — High-Precision Bond Pricing Engine
 
-**Candidate Name:** [Full name]  
-**Institution & Roll Identifier:** [College | Roll number]  
-**GitHub Repository Link:** [URL]  
+**Candidate Name:** [jeevesh]
+**Institution & Roll Identifier:** [vellore institute of technology-AP | 23bcb7095]  
+**GitHub Repository Link:** https://github.com/xcp15/yubi-bond-pricing-engine  
 **Target Commit Hash:** [SHA]
 
 ## 1. Problem Definition

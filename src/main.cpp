@@ -1,7 +1,7 @@
 
 #include "bond_engine/analytics.hpp"
 #include "bond_engine/bond.hpp"
-#include "bond_engine/cashflow.hpp"
+#include "bond_engine/schedule.hpp"
 #include "bond_engine/pricing.hpp"
 
 #include <exception>
