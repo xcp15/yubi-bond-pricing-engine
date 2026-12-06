@@ -1,0 +1,4 @@
+bond_id,face_value,coupon_rate,issue_date,maturity_date,payments_per_year,day_count,settlement_date,market_yield,p1,q1,p2,q2
+BOND001,1000,0.08,2024-01-01,2029-01-01,2,ACT_ACT,2026-01-01,0.07,98,1000,96,1200
+BOND002,1000,0.065,2023-06-15,2030-06-15,2,ACT_365,2026-01-01,0.072,101,800,99,950
+BOND003,1000,0.09,2025-01-01,2032-01-01,4,ACT_360,2026-01-01,0.085,,,,

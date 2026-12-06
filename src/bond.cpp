@@ -1,6 +1,7 @@
 
 #include "bond_engine/bond.hpp"
 
+#include <cmath>
 #include <cstdio>
 #include <iomanip>
 #include <sstream>
